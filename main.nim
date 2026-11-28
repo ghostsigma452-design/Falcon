@@ -1,7 +1,7 @@
 import falcon
 
 
-var fg = newEngine("Falcon Engine - Bindless Textures", 1000, 1000)
+var fg = newEngine("Falcon Engine", 1000, 1000)
 
 var cubeModel = parseOBJ("cube.obj").format()
 
@@ -19,9 +19,19 @@ var cube2 = fg.spawnModel(cubeModel, pos = [2.1'f32, 2.0'f32, -3.0'f32], texture
 # 5. Main Render Loop
 while fg.running:
   fg.processEvents()
+  
+  if SDL_SCANCODE_W in getPressedKeys():
+    cam.transform.moveZ(-0.005)
 
+  if SDL_SCANCODE_S in getPressedKeys():
+    cam.transform.moveZ(0.005)
 
-  cube1.transform.rotateY(speed(1.0))
+  if SDL_SCANCODE_A in getPressedKeys():
+    cam.transform.moveX(-0.005)
+
+  if SDL_SCANCODE_D in getPressedKeys():
+    cam.transform.moveX(0.005)
+
   cube2.transform.rotateX(speed(-1.0))
 
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())

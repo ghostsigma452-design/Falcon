@@ -109,6 +109,7 @@ proc loadTexture*(fg: falconEngine, path: string, id: uint32): Texture =
 # Event Handling & Main Loop Control
 
 proc processEvents*(fg: var falconEngine) =
+  pumpEvents()
   while pollEvent(fg.event):
     case fg.event.kind
     of QuitEvent:
