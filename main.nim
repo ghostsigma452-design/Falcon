@@ -3,13 +3,13 @@ import falcon
 
 var fg = newEngine("Falcon Engine", 1000, 1000)
 
-var cubeModel = parseOBJ("cube.obj").format()
+var cubeModel = parseOBJ("Assets/Gun.obj").format()
 
 var cam = newCamera(aspectRatio = 1000.0'f32 / 1000.0'f32)
 
 discard fg.createPipeline("shaders/vert.spv", "shaders/frag.spv")
 
-discard fg.loadTexture("grass.png", 0)
+discard fg.loadTexture("Assets/grass.png", 0)
 
 
 var cube1 = spawnModel(fg, cubeModel, pos = [-1.2'f32, 0.0'f32, -3.0'f32], textureID = 0'u32)   

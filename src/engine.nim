@@ -109,7 +109,7 @@ proc loadTexture*(fg: falconEngine, path: string, id: uint32): Texture =
   fg.ctx.renderer.graphicsQueue,
   fg.bindlessTextures.descriptorSet,
   textureSampler,
-  "grass.png",
+  path,
   id # Bindless Array Index 0
   )
   return myTexture
