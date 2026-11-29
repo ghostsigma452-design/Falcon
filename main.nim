@@ -7,6 +7,8 @@ var cubeModel = parseOBJ("Assets/Gun.obj").format()
 
 var cam = newCamera(aspectRatio = 1000.0'f32 / 1000.0'f32)
 
+var player = newPlayer(cam.transform.pos, cam)
+
 discard fg.createPipeline("shaders/vert.spv", "shaders/frag.spv")
 
 discard fg.loadTexture("Assets/grass.png", 0)
@@ -22,26 +24,18 @@ while fg.running:
 
 
   
-  discard setRelativeMouseMode(true.Bool32)
+
   var deltaTime = fg.getDeltaTime()
-  if SDL_SCANCODE_W in getPressedKeys():
-    cam.transform.moveZ(-3 * deltaTime)
 
-  if SDL_SCANCODE_S in getPressedKeys():
-    cam.transform.moveZ(3 * deltaTime)
-
-  if SDL_SCANCODE_A in getPressedKeys():
-    cam.transform.moveX(-3 * deltaTime)
-
-  if SDL_SCANCODE_D in getPressedKeys():
-    cam.transform.moveX(3 * deltaTime)
+  if SDL_SCANCODE_ESCAPE in getPressedKeys():
+    player.disable()
+  if SDL_SCANCODE_P in getPressedKeys():
+    player.enable()
 
   cube2.transform.rotateX(5.0 * deltaTime)
 
-  let m = mouseNorm()
-  cam.transform.rot[0] += m[1]  # yaw
-  cam.transform.rot[1] += m[2] # pitch   
 
+  player.update(cam, deltaTime)
 
 
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())
