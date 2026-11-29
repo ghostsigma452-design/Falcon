@@ -19,20 +19,21 @@ var cube2 = fg.spawnModel(cubeModel, pos = [2.1'f32, 2.0'f32, -3.0'f32], texture
 # 5. Main Render Loop
 while fg.running:
   fg.processEvents()
-  
+
+  var deltaTime = fg.getDeltaTime()
   if SDL_SCANCODE_W in getPressedKeys():
-    cam.transform.moveZ(-0.005)
+    cam.transform.moveZ(-3 * deltaTime)
 
   if SDL_SCANCODE_S in getPressedKeys():
-    cam.transform.moveZ(0.005)
+    cam.transform.moveZ(3 * deltaTime)
 
   if SDL_SCANCODE_A in getPressedKeys():
-    cam.transform.moveX(-0.005)
+    cam.transform.moveX(-3 * deltaTime)
 
   if SDL_SCANCODE_D in getPressedKeys():
-    cam.transform.moveX(0.005)
+    cam.transform.moveX(3 * deltaTime)
 
-  cube2.transform.rotateX(speed(-1.0))
+  cube2.transform.rotateX(5.0 * deltaTime)
 
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())
 

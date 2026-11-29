@@ -11,6 +11,8 @@ type
     textureSampler*: VkSampler            # Shared texture sampler
     event*: Event
     running*: bool
+    lastTime*: uint32
+    deltaTime*: float64
 
 proc newEngine*(title: string, width: int, height: int): falconEngine =
   var win = newVulkanWindow(title, width, height)
@@ -76,7 +78,7 @@ proc spawnModel*(
 
 # Engine Update Loop
 
-proc update*(engine: falconEngine, camPos: Vec3, viewProj: Mat4, pushConstants: material = PlasticPBR) =
+proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, pushConstants: material = PlasticPBR) =
   var renderBatch = newSeq[RenderModel](engine.models.len)
 
   for idx in 0 ..< engine.models.len:
@@ -91,6 +93,12 @@ proc update*(engine: falconEngine, camPos: Vec3, viewProj: Mat4, pushConstants: 
     camPos,
     pushConstants = pushConstants
   )
+
+  var currentTime = getTicks()
+  var deltaTime = float64(currentTime - engine.lastTime) / 1000.0   
+
+  engine.lastTime = currentTime
+  engine.deltaTime = deltaTime
 
 proc loadTexture*(fg: falconEngine, path: string, id: uint32): Texture =
   var textureSampler = createTextureSampler(fg.ctx.device.logicalDevice)
@@ -119,6 +127,9 @@ proc processEvents*(fg: var falconEngine) =
         fg.running = false
     else:
       discard
+
+proc getDeltaTime*(fg: falconEngine): float64 =
+  return fg.deltaTime
 
 # Cleanup & Teardown
 
