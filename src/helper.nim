@@ -1,4 +1,4 @@
-import vk14, cglm
+import vk14, cglm, sdl2
 
 proc vec3*(x, y, z: float32): Vec3 = [x, y, z]
 
@@ -20,5 +20,8 @@ template getMemFlags*(): VkMemoryPropertyFlags =
     uint32(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
   )
 
-proc speed*(f: float, delta: float = 1): float =
-  result = f * 0.001f * delta
+proc mouseNorm*(sens: cfloat = 0.0005): array[3, cfloat] =
+  var dx, dy: cint
+
+  discard getRelativeMouseState(dx, dy)
+  [cfloat(0), cfloat(-dy) * sens, cfloat(-dx) * sens]   

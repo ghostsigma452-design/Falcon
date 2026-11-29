@@ -15,3 +15,13 @@ proc getPressedKeys*(): KeyList =
     if state[i] != 0:
       result.add(Scancode(i))
 {.pop.}
+
+proc getMouseX*(): int =
+  var x: cint
+  discard getMouseState(addr x, nil)
+  return x 
+
+proc getMouseY*(): int =
+  var y: cint
+  discard getMouseState(nil , addr y)
+  return y

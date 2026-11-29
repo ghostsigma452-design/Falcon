@@ -20,6 +20,9 @@ discard cube1
 while fg.running:
   fg.processEvents()
 
+
+  
+  discard setRelativeMouseMode(true.Bool32)
   var deltaTime = fg.getDeltaTime()
   if SDL_SCANCODE_W in getPressedKeys():
     cam.transform.moveZ(-3 * deltaTime)
@@ -34,6 +37,12 @@ while fg.running:
     cam.transform.moveX(3 * deltaTime)
 
   cube2.transform.rotateX(5.0 * deltaTime)
+
+  let m = mouseNorm()
+  cam.transform.rot[0] += m[1]  # yaw
+  cam.transform.rot[1] += m[2] # pitch   
+
+
 
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())
 
