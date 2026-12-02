@@ -31,7 +31,8 @@ proc newVulkanPipeline*(
     layoutInfo: VkPipelineLayoutCreateInfo,
     vertPath, fragPath: string,
     colorFormat: VkFormat = VK_FORMAT_B8G8R8A8_SRGB,
-    depthFormat: VkFormat = VK_FORMAT_D32_SFLOAT
+    depthFormat: VkFormat = VK_FORMAT_D32_SFLOAT,
+    depthWrite: bool = true   # ← new
 ): VulkanPipeline =
   new(result)
   result.device = device
@@ -103,8 +104,8 @@ proc newVulkanPipeline*(
   var depthStencil = VkPipelineDepthStencilStateCreateInfo(
     sType: VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
     depthTestEnable: true.VkBool32,
-    depthWriteEnable: true.VkBool32,
-    depthCompareOp: VK_COMPARE_OP_LESS,
+    depthWriteEnable: if depthWrite: true.VkBool32 else: false.VkBool32,  # ← changed
+    depthCompareOp: VK_COMPARE_OP_LESS_OR_EQUAL,  # ← changed from LESS to LE (needed for sky at z=1.0)
     depthBoundsTestEnable: false.VkBool32,
     stencilTestEnable: false.VkBool32
   )
@@ -128,7 +129,6 @@ proc newVulkanPipeline*(
     pDynamicStates: addr dynamicStates[0]
   )
 
-  # Dynamic Rendering Info (Vulkan 1.3+)
   var targetColorFormat = colorFormat
   var pipelineRenderingInfo = VkPipelineRenderingCreateInfo(
     sType: VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
@@ -139,7 +139,7 @@ proc newVulkanPipeline*(
 
   var pipelineInfo = VkGraphicsPipelineCreateInfo(
     sType: VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-    pNext: addr pipelineRenderingInfo, # Link dynamic rendering info
+    pNext: addr pipelineRenderingInfo,
     stageCount: 2,
     pStages: addr shaderStages[0],
     pVertexInputState: addr vertexInputInfo,
@@ -159,7 +159,7 @@ proc newVulkanPipeline*(
     raise newException(Exception, "Failed to create Graphics Pipeline!")
 
   vkDestroyShaderModule(device, vertModule, nil)
-  vkDestroyShaderModule(device, fragModule, nil)
+  vkDestroyShaderModule(device, fragModule, nil)   
 
 proc cleanup*(p: VulkanPipeline) =
   if p == nil or cast[pointer](p.device) == nil: return

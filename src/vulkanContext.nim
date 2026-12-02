@@ -57,9 +57,9 @@ proc newSwapchain*(ctx: vulkanContext, width: int, height: int): VulkanSwapchain
 proc createPipeline*(
     ctx: vulkanContext,
     vertPath, fragPath: string,
-    extraLayouts: openArray[VkDescriptorSetLayout] = []
+    extraLayouts: openArray[VkDescriptorSetLayout] = [],
+    depthWrite: bool = false
 ): VulkanPipeline =
-  # Automatically bind Set 0 (Global SSBO) and Set 1 (Bindless Textures)
   var allLayouts = @[ctx.globalLayout, ctx.bindlessTextures.setLayout]
   for l in extraLayouts:
     allLayouts.add(l)
@@ -77,14 +77,15 @@ proc createPipeline*(
     pushConstantRangeCount: 1'u32,
     pPushConstantRanges: addr pushRange
   )
-
   return newVulkanPipeline(
     ctx.device.logicalDevice,
     ctx.swapchain.extent,
     pipelineLayoutInfo,
     vertPath,
     fragPath,
-    ctx.swapchain.format
+    ctx.swapchain.format,
+    VK_FORMAT_D32_SFLOAT,  # ← was ctx.swapchain.format (color format!)
+    depthWrite
   )
 
 proc initVk*(ctx: var vulkanContext) =
