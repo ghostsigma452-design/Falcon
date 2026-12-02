@@ -9,7 +9,7 @@ Welcome to the internal and API reference manual for the **Falcon** 3D game engi
 2. [Quickstart & Minimal Working Examples](#quickstart--minimal-working-examples)
    - [Prerequisites & Build Instructions](#prerequisites--build-instructions)
    - [Basic Render Application](#basic-render-application)
-   - [Textured Render Application](#textured-render-application)
+   - [Textured Render & FPS Player Application](#textured-render--fps-player-application)
    - [Spawning Custom Procedural Meshes](#spawning-custom-procedural-meshes)
 3. [System Architecture](#system-architecture)
    - [High-Level Component Hierarchy](#high-level-component-hierarchy)
@@ -23,8 +23,9 @@ Welcome to the internal and API reference manual for the **Falcon** 3D game engi
    - [Contract 6: Object Ownership & Lifecycle](#contract-6-object-ownership--lifecycle)
 5. [Comprehensive Module Reference](#comprehensive-module-reference)
    - [Engine & Orchestration (`engine.nim`, `falcon.nim`)](#engine--orchestration-enginenim-falconnim)
-   - [Entities & Math (`entity.nim`, `transform.nim`, `camera.nim`, `model.nim`)](#entities--math-entitynim-transformnim-cameranim-modelnim)
-   - [Asset Ingestion (`modelLoader.nim`, `builtins.nim`)](#asset-ingestion-modelloadernim-builtinsnim)
+   - [Entities, Builtins & Math (`entity.nim`, `transform.nim`, `camera.nim`, `model.nim`, `builtins.nim`)](#entities-builtins--math-entitynim-transformnim-cameranim-modelnim-builtinsnim)
+   - [Input (`input.nim`)](#input-inputnim)
+   - [Asset Ingestion (`modelLoader.nim`)](#asset-ingestion-modelloadernim)
    - [Textures (`texture.nim`)](#textures-texturenim)
    - [Materials & Shading (`materials.nim`, `pushConstant.nim`)](#materials--shading-materialsnim-pushconstantnim)
    - [Renderer & Commands (`command.nim`, `pipeline.nim`)](#renderer--commands-commandnim-pipelinenim)
@@ -44,7 +45,7 @@ Key architectural tenets:
 2. **Programmable Vertex Pulling via SSBOs**: Meshes avoid fixed-function Vulkan vertex input state (`vertexBindingDescriptionCount = 0`). Vertex arrays reside in Storage Buffer Objects (SSBOs, binding 0) and are indexed in shaders using `gl_VertexIndex`.
 3. **Bindless Texture Array (Set 1)**: Up to 1024 textures are loaded into a single descriptor set using `VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT` and `VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT`. Each mesh selects its texture at draw time via a `textureIndex` push constant, enabling fully dynamic material assignment without descriptor set rebinding.
 4. **Data-Oriented Push Constant Streaming**: Model transformations, camera coordinates, full PBR material parameters, and the bindless texture index are serialized sequentially into a tightly packed 104-byte stream directly flushed through `vkCmdPushConstants` (max budget: 128 bytes).
-5. **Lightweight Entity-Component Architecture**: Models and cameras inherit from `entity`, exposing composable `Transform` components with clean vector manipulation APIs.
+5. **Lightweight Entity-Component Architecture**: Models, cameras, and `fpsPlayer` inherit from `entity`, exposing composable `Transform` components with clean vector manipulation APIs.
 6. **Zero Dynamic Link Overhead**: Uses a custom runtime function loader (`vkLoader.nim`) driven by SDL2's instance proc resolver, providing seamless cross-platform driver compatibility and KHR fallbacks.
 
 ---
@@ -74,7 +75,7 @@ nim c -r main.nim
 
 ### Basic Render Application
 
-The following complete sample demonstrates how to initialize Falcon, load an `.obj` model, configure a camera, create a pipeline, and run the update loop:
+The following sample demonstrates how to initialize Falcon, load an `.obj` model from `Assets/`, configure a camera, create a pipeline, and run a frame-rate-independent update loop using `fg.getDeltaTime()`:
 
 ```nim
 import falcon
@@ -84,7 +85,7 @@ var fg = newEngine("Falcon Engine Showcase", 1280, 720)
 
 # 2. Parse & Format 3D Geometry
 # parseOBJ extracts raw vertex floats & indices; .format() converts them to GPUVertex
-var cubeModel = parseOBJ("cube.obj").format()
+var cubeModel = parseOBJ("Assets/cube.obj").format()
 
 # 3. Setup Camera & Graphics Pipeline
 var cam = newCamera(
@@ -102,9 +103,11 @@ var cubeRight = fg.spawnModel(cubeModel, pos = [ 1.5'f32, 0.0'f32, -2.0'f32])
 while fg.running:
   fg.processEvents()
 
-  # Rotate models independently
-  cubeLeft.transform.rotateY(speed(1.5))
-  cubeRight.transform.rotateX(speed(-1.0))
+  let deltaTime = fg.getDeltaTime()
+
+  # Rotate models independently (radians/sec * deltaTime)
+  cubeLeft.transform.rotateY(1.5 * deltaTime)
+  cubeRight.transform.rotateX(-1.0 * deltaTime)
 
   # Calculate camera View-Projection matrix
   let viewProj = cam.getViewProjectionMatrix()
@@ -118,36 +121,46 @@ fg.destroy()
 
 ---
 
-### Textured Render Application
+### Textured Render & FPS Player Application
 
-This example demonstrates the **bindless texture system** — loading a texture image, assigning it a slot in the bindless array, and referencing it from mesh instances:
+This example matches `main.nim`, demonstrating the **bindless texture system** (`fg.loadTexture`), **FPS player controller** (`newPlayer`), keyboard polling (`getPressedKeys`), and delta-time updates:
 
 ```nim
 import falcon
 
+var fg = newEngine("Falcon Engine", 1000, 1000)
 
-var fg = newEngine("Falcon Engine - Bindless Textures", 1000, 1000)
-
-var cubeModel = parseOBJ("cube.obj").format()
+var modelData = parseOBJ("Assets/Gun.obj").format()
 
 var cam = newCamera(aspectRatio = 1000.0'f32 / 1000.0'f32)
 
+var player = newPlayer(cam.transform.pos, cam)
+
 discard fg.createPipeline("shaders/vert.spv", "shaders/frag.spv")
 
-discard fg.loadTexture("grass.png", 0)
+# Load texture into bindless array slot 0
+discard fg.loadTexture("Assets/grass.png", 0)
 
+# Spawn models referencing bindless texture index 0
+var obj1 = spawnModel(fg, modelData, pos = [-1.2'f32, 0.0'f32, -3.0'f32], textureID = 0'u32)
+var obj2 = fg.spawnModel(modelData, pos = [2.1'f32, 2.0'f32, -3.0'f32], textureID = 0'u32)
+discard obj1
 
-var cube1 = spawnModel(fg, cubeModel, pos = [-1.2'f32, 0.0'f32, -3.0'f32], textureID = 0'u32)   
-var cube2 = fg.spawnModel(cubeModel, pos = [2.1'f32, 2.0'f32, -3.0'f32], textureID = 0'u32)
-
-
-# 5. Main Render Loop
+# Main Render Loop
 while fg.running:
   fg.processEvents()
 
+  var deltaTime = fg.getDeltaTime()
 
-  cube1.transform.rotateY(speed(1.0))
-  cube2.transform.rotateX(speed(-1.0))
+  # Toggle mouse capture & FPS controls
+  if SDL_SCANCODE_ESCAPE in getPressedKeys():
+    player.disable()
+  if SDL_SCANCODE_P in getPressedKeys():
+    player.enable()
+
+  obj2.transform.rotateX(5.0 * deltaTime)
+
+  player.update(cam, deltaTime)
 
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())
 
@@ -155,7 +168,7 @@ fg.destroy()
 ```
 
 > [!IMPORTANT]
-> The `fg.bindlessTextures` descriptor set is shared with `fg.ctx.bindlessTextures` — they refer to the **same** Vulkan descriptor set. Always use `fg.bindlessTextures.descriptorSet` when loading textures to ensure they are visible during rendering.
+> The `fg.bindlessTextures` descriptor set is shared with `fg.ctx.bindlessTextures` — they refer to the **same** Vulkan descriptor set. `fg.loadTexture(path, id)` automatically writes to `fg.bindlessTextures.descriptorSet` so textures are immediately visible during rendering.
 
 ---
 
@@ -194,7 +207,8 @@ var triModel = fg.spawnModel(triangleVertices, triangleIndices, pos = [0.0'f32, 
 
 while fg.running:
   fg.processEvents()
-  triModel.transform.rotateZ(speed(1.0))
+  let deltaTime = fg.getDeltaTime()
+  triModel.transform.rotateZ(1.0 * deltaTime)
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())
 
 fg.destroy()
@@ -217,10 +231,12 @@ graph TD
         FalconEngine[engine.nim: falconEngine]
     end
 
-    subgraph Scene System
+    subgraph Scene & Input System
         Entity[entity.nim: entity]
         Camera[camera.nim: Camera]
         Model[model.nim: model]
+        Builtins["builtins.nim: GPUVertex, fpsPlayer"]
+        Input["input.nim: getPressedKeys, mouse"]
         Transform[transform.nim: Transform]
         ModelLoader[modelLoader.nim: parseOBJ]
         Materials[materials.nim: PBR Presets]
@@ -253,8 +269,12 @@ graph TD
     FalconEngine --> VkTexture
     Model --> Entity
     Camera --> Entity
+    Builtins --> Entity
+    Builtins --> Camera
+    Builtins --> Input
     Entity --> Transform
     ModelLoader --> Model
+    ModelLoader --> Builtins
     Model --> RenderModel
     VkCtx --> VkWindow
     VkCtx --> VkDevice
@@ -280,13 +300,14 @@ sequenceDiagram
     participant Renderer as command.nim
     participant GPU as Vulkan 1.4 Driver
 
-    App->>Engine: processEvents() (Poll SDL2 events)
-    App->>Engine: update(camPos, viewProj)
+    App->>Engine: processEvents() (pumpEvents + poll SDL2 events)
+    App->>Engine: getDeltaTime() (read previous frame duration in seconds)
+    App->>Engine: update(camPos, viewProj, pushConstants)
     loop For each model in engine.models
         Engine->>Engine: model.updateMVP(viewProj)
         Note over Engine: Uploads viewProj to sceneSSBO & sets model.mesh.matrix
     end
-    Engine->>Context: drawFrame(activePipeline, viewProj, renderBatch, camPos)
+    Engine->>Context: drawFrame(activePipeline, viewProj, renderBatch, camPos, pushConstants)
     Context->>Renderer: drawFrame(renderer, swapchain, depth, pipeline, models, ..., bindlessDescriptorSet)
     Renderer->>GPU: vkWaitForFences & vkResetFences
     Renderer->>GPU: vkAcquireNextImageKHR (Get swapchain index)
@@ -304,6 +325,7 @@ sequenceDiagram
     Renderer->>GPU: vkCmdEndRendering & vkEndCommandBuffer
     Renderer->>GPU: vkQueueSubmit (Signals renderFinishedSemaphore)
     Renderer->>GPU: vkQueuePresentKHR (Presents to screen)
+    Engine->>Engine: Update lastTime & deltaTime via SDL2 getTicks()
 ```
 
 ---
@@ -317,7 +339,7 @@ When generating code or extending Falcon, **strictly adhere to the following con
 - Falcon **does not** use fixed-function vertex bindings (`VkVertexInputBindingDescription` / `VkVertexInputAttributeDescription`).
 - All vertices are loaded into a `VulkanBuffer` with usage:
   `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT`.
-- **GPUVertex Struct (Nim)**:
+- **GPUVertex Struct (Nim, in `src/builtins.nim`)**:
   ```nim
   type GPUVertex* = object
     pos*:      array[4, float32]  # 16 bytes (X, Y, Z, 1.0)
@@ -367,8 +389,8 @@ Falcon uses a **bindless texture array** to avoid per-draw descriptor set rebind
 - **Descriptor Layout**: A single binding at `set = 1, binding = 0` holds an array of up to **1024** `VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER` descriptors.
 - **Descriptor Flags**: The binding uses `VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT`, enabling textures to be loaded at any time and leaving unused slots unbound.
 - **Shared Descriptor Set**: The `BindlessTextures` object is created once during `initVk()` on `vulkanContext` and shared by reference in `falconEngine.bindlessTextures`. They are the **same** descriptor set — do **not** create a second one.
-- **Texture Loading**: Use `loadTexture()` from `texture.nim` to load an image, create a `VkImage` + `VkImageView`, and write it into the bindless descriptor set at a given array index.
-- **Per-Mesh Assignment**: Each `RenderModel` carries a `textureIndex: uint32` field, pushed to the GPU at offset 100 via push constants.
+- **Texture Loading**: Use `fg.loadTexture(path, id)` (or `texture.loadTexture(...)` directly) to load an image, create a `VkImage` + `VkImageView`, and write it into the bindless descriptor set at `id`.
+- **Per-Mesh Assignment**: Each `RenderModel` carries a `textureIndex: uint32` field (also passable directly via `fg.spawnModel(..., textureID = ...)`), pushed to the GPU at offset 100 via push constants.
 - **Shader Access** (GLSL):
   ```glsl
   layout(set = 1, binding = 0) uniform sampler2D bindlessTextures[];
@@ -416,7 +438,7 @@ Falcon uses a **bindless texture array** to avoid per-draw descriptor set rebind
 ### Engine & Orchestration (`engine.nim`, `falcon.nim`)
 
 #### `falcon.nim`
-The root umbrella module. Re-exports all `src/*` modules along with `vk14`, `sdl2`, and `cglm`. In application code, use:
+The root umbrella module. Re-exports all `src/*` modules (`window`, `device`, `vkLoader`, `swapchain`, `pipeline`, `command`, `buffer`, `descriptors`, `vulkanContext`, `helper`, `model`, `entity`, `transform`, `camera`, `depth`, `materials`, `pushConstant`, `engine`, `builtins`, `modelLoader`, `texture`, `input`) along with `vk14`, `sdl2`, and `cglm`. In application code, use:
 ```nim
 import falcon
 ```
@@ -437,6 +459,8 @@ The primary developer-facing facade.
       textureSampler*: VkSampler           # Global texture sampler
       event*: Event
       running*: bool
+      lastTime*: uint32
+      deltaTime*: float64
     ```
 - **Procedures**:
   - `proc newEngine*(title: string, width: int, height: int): falconEngine`
@@ -448,19 +472,23 @@ The primary developer-facing facade.
   - `proc setActivePipeline*(fg: var falconEngine, index: int)` / `proc setActivePipeline*(fg: var falconEngine, pipe: VulkanPipeline)`
     Switches active pipeline for subsequent draw calls.
   - `proc spawnModel*[V, I](fg: var falconEngine, vertices: openArray[V], indices: openArray[I], pos, rot, scale: Vec3): model`
-    Allocates GPU buffers for raw vertex/index data, binds SSBOs, attaches a `Transform`, and stores it in `fg.models`.
-  - `proc spawnModel*(fg: var falconEngine, model: tuple[vertices: seq[GPUVertex], indices: seq[uint32]], pos, rot, scale: Vec3): model`
-    Convenience overload for output from `modelLoader.format()`.
-  - `proc update*(engine: falconEngine, camPos: Vec3, viewProj: Mat4)`
-    Updates MVP matrices for all registered models and submits the render frame.
+    Allocates GPU buffers for raw vertex/index data, binds SSBOs, attaches a `Transform` (default `scale = [0.25, 0.25, 0.25]`), and stores it in `fg.models`.
+  - `proc spawnModel*(fg: var falconEngine, model: tuple[vertices: seq[GPUVertex], indices: seq[uint32]], pos, rot, scale: Vec3, textureID: uint32 = 0): model`
+    Convenience overload for output from `modelLoader.format()`, setting `m.mesh.textureIndex = textureID`.
+  - `proc loadTexture*(fg: falconEngine, path: string, id: uint32): Texture`
+    Creates a sampler and loads an image from `path` into slot `id` of `fg.bindlessTextures.descriptorSet`.
+  - `proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, pushConstants: material = PlasticPBR)`
+    Updates MVP matrices for all registered models, submits the render frame, and computes `engine.deltaTime` (in seconds) using SDL2 `getTicks()`.
   - `proc processEvents*(fg: var falconEngine)`
-    Drains SDL2 event queue. Automatically sets `fg.running = false` on window close or quit.
+    Calls `pumpEvents()` and drains the SDL2 event queue. Automatically sets `fg.running = false` on window close or quit.
+  - `proc getDeltaTime*(fg: falconEngine): float64`
+    Returns the elapsed time (in seconds) computed during the last `update` call.
   - `proc destroy*(fg: var falconEngine)`
     Cleans up all Vulkan and SDL resources in correct reverse order.
 
 ---
 
-### Entities & Math (`entity.nim`, `transform.nim`, `camera.nim`, `model.nim`)
+### Entities, Builtins & Math (`entity.nim`, `transform.nim`, `camera.nim`, `model.nim`, `builtins.nim`)
 
 #### `src/entity.nim`
 Base object for scene actors.
@@ -488,12 +516,12 @@ Euler-based spatial representation using `cglm`.
 3D Perspective Camera inheriting from `entity`.
 - **Types**:
   - `Camera* = ref object of entity`:
-    - `fov*: float32`: Field of view in radians (default: $\approx 0.785$ rad / $45^\circ$).
-    - `aspectRatio*: float32`: Width / Height.
-    - `nearPlane*: float32`: Near clipping plane (default: 0.1).
-    - `farPlane*: float32`: Far clipping plane (default: 100.0).
+    - `fov*: float32`: Field of view in radians (default: `0.785398'f32` / $\approx 45^\circ$).
+    - `aspectRatio*: float32`: Width / Height (default: `1.0'f32`).
+    - `nearPlane*: float32`: Near clipping plane (default: `0.1'f32`).
+    - `farPlane*: float32`: Far clipping plane (default: `100.0'f32`).
 - **Procedures**:
-  - `proc newCamera*(pos: Vec3, fov, aspectRatio, nearPlane, farPlane: float32): Camera`
+  - `proc newCamera*(pos: Vec3 = [0.0'f32, 1.0'f32, 4.0'f32], fov, aspectRatio, nearPlane, farPlane: float32): Camera`
   - `proc transform*(cam: Camera): var Transform`: Accesses camera position/rotation.
   - `proc getProjectionMatrix*(cam: Camera): Mat4`: Generates perspective projection with Vulkan Y-flip ($M_{11} \times -1$).
   - `proc getViewMatrix*(cam: Camera): Mat4`: Inverts the camera's model matrix.
@@ -509,17 +537,41 @@ High-level renderable instance.
   - `proc updateMVP*(m: var model, viewProj: Mat4)`: Calculates world matrix, sets `m.mesh.matrix`, and copies `viewProj` to `m.mesh.sceneSSBO`.
   - `proc cleanup*(m: model)`: Cleans up mesh SSBOs and descriptor sets.
 
----
-
-### Asset Ingestion (`modelLoader.nim`, `builtins.nim`)
-
 #### `src/builtins.nim`
+Core GPU vertex layout and built-in entity prefabs.
 - **Types**:
   - `GPUVertex* = object`:
     - `pos*: array[4, float32]` (Homogeneous: $X, Y, Z, 1.0$)
     - `normal*: array[4, float32]` (Directional: $N_x, N_y, N_z, 0.0$)
     - `texCoord*: array[4, float32]` (UV coordinates: $U, V, 0.0, 0.0$)
     > Aligned to 16-byte boundaries to match GLSL `std430` layout requirements. Total: 48 bytes per vertex.
+  - `fpsPlayer* = ref object of entity`:
+    First-person player controller with `enabled: bool` state.
+- **Procedures**:
+  - `proc newPlayer*(pos: Vec3, cam: var Camera): fpsPlayer`
+    Initializes an enabled `fpsPlayer` at `pos` and activates SDL2 relative mouse mode (`setRelativeMouseMode(true)`).
+  - `proc update*(p: fpsPlayer, cam: var Camera, deltaTime: float)`
+    When enabled, moves the player on `W`/`A`/`S`/`D` (3 units/sec scaled by `deltaTime`), syncs `cam.transform.pos = p.transform.pos`, and applies `mouseNorm()` deltas to `cam.transform.rot[0]` and `cam.transform.rot[1]`. When disabled, releases relative mouse mode.
+  - `proc enable*(p: var fpsPlayer)` / `proc disable*(p: var fpsPlayer)`
+    Enables or disables FPS movement and mouse capture.
+
+---
+
+### Input (`input.nim`)
+
+#### `src/input.nim`
+Polling-based keyboard and mouse state queries built on SDL2.
+- **Types**:
+  - `KeyList* = seq[Scancode]`
+- **Procedures**:
+  - `proc getPressedKeys*(): KeyList`
+    Reads SDL2's internal keyboard state array (`getKeyboardState`) and returns a `seq[Scancode]` of all currently held keys.
+  - `proc getMouseX*(): int` / `proc getMouseY*(): int`
+    Returns the current horizontal or vertical mouse cursor coordinate via `getMouseState`.
+
+---
+
+### Asset Ingestion (`modelLoader.nim`)
 
 #### `src/modelLoader.nim`
 Parser for Wavefront `.obj` files.
@@ -569,7 +621,7 @@ Handles image loading, Vulkan image/view creation, and bindless descriptor set u
 Byte-buffer writer for Vulkan push constants.
 - **Types**:
   - `PushConstantKind* = enum`: `pckFloat`, `pckVec3`, `pckMat4`.
-  - `PushConstantValue* = object`: Variant holding either float32, array[3, float32], or Mat4.
+  - `PushConstantValue* = object`: Variant holding either `float32`, `array[3, float32]`, or `Mat4`.
   - `PushConstantBlock* = object`: Internal 128-byte array buffer and cursor.
 - **Procedures**:
   - `proc initPushConstantBlock*(): PushConstantBlock`
@@ -589,7 +641,7 @@ PBR material definitions expressed as dynamic push-constant sequences.
   | `CopperPBR` | `[1.0, 0.10, 0.0]` | `0.50` | `0.30` | `1.0` | Industrial copper |
   | `GlassPBR` | `[0.9, 0.95, 1.0]` | `0.20` | `0.05` | `1.0` | Mirror-like clear glass |
   | `WoodPBR` | `[1.0, 0.20, 0.0]` | `0.00` | `0.70` | `1.0` | Matte non-metallic wood |
-  | `PlasticPBR` | `[0.05, 0.05, 0.08]` | `0.00` | `0.35` | `1.0` | Glossy dark plastic |
+  | `PlasticPBR` | `[0.05, 0.05, 0.08]` | `0.00` | `0.35` | `1.0` | Glossy dark plastic (Default in `engine.update`) |
   | `ConcretePBR` | `[0.5, 0.5, 0.48]` | `0.00` | `1.00` | `1.0` | Completely diffuse rough stone |
   | `RubberPBR` | `[0.0, 0.0, 0.0]` | `0.00` | `0.10` | `1.0` | Matte dark rubber |
   | `DefaultPBRMaterial`| `[0.0, 0.0, 0.5]` | `0.00` | `0.50` | `1.0` | Neutral cyan-blue test material |
@@ -639,16 +691,16 @@ The core engine manager linking Vulkan devices, swapchain, depth buffer, bindles
     - `bindlessTextures*: BindlessTextures` — The single authoritative bindless texture descriptor set.
 - **Key Procs**:
   - `proc newVk*(win: VulkanWindow): vulkanContext`
-  - `proc initVk*(ctx: var vulkanContext)`: Creates swapchain, renderer, depth buffer, global SSBO layout, and the bindless texture descriptor set.
+  - `proc initVk*(ctx: var vulkanContext)`: Creates swapchain (`1000x1000`), renderer, depth buffer, global SSBO layout, and the bindless texture descriptor set.
   - `proc createPipeline*(ctx, vertPath, fragPath, extraLayouts): VulkanPipeline`: Automatically builds a pipeline layout with Set 0 (global SSBOs) and Set 1 (bindless textures), plus any additional layouts passed.
   - `proc spawnModel*[V, I](ctx, vertices, indices, pos, rot, scale): model`
-  - `proc drawFrame*(ctx, pipeline, viewProj, models, cameraPos, pushConstants)`: Passes `ctx.bindlessTextures.descriptorSet` to the renderer.
+  - `proc drawFrame*(ctx, pipeline, viewProj, models, cameraPos, pushConstants: material)`: Passes `ctx.bindlessTextures.descriptorSet` to the renderer.
   - `proc destroy*(ctx: vulkanContext)`
 
 #### `src/device.nim`
 - Detects physical GPUs and validates graphics & present queue family support.
 - Enables Vulkan 1.3/1.4 **Dynamic Rendering** feature (`VkPhysicalDeviceDynamicRenderingFeatures.dynamicRendering = true`).
-- Enables **Descriptor Indexing** features (`VkPhysicalDeviceDescriptorIndexingFeatures`) for bindless texture support.
+- Chains `VkPhysicalDeviceVulkan12Features` via `pNext` enabling bindless descriptor indexing (`descriptorIndexing`, `shaderSampledImageArrayNonUniformIndexing`, `descriptorBindingSampledImageUpdateAfterBind`, `descriptorBindingPartiallyBound`, `descriptorBindingVariableDescriptorCount`).
 - Instantiates logical `VkDevice` with `VK_KHR_swapchain` and `VK_KHR_dynamic_rendering`.
 
 #### `src/swapchain.nim`
@@ -696,8 +748,9 @@ Manages two distinct descriptor layouts:
 
 #### `src/helper.nim`
 - Mathematical helper procs: `vec3(x, y, z)`, `+`, `-`, `*` for `Vec3`.
+- `getBufferSize[T](t, length)`: Returns `(sizeof(t) * length).VkDeviceSize`.
 - `getMemFlags()`: Returns host-visible & host-coherent flags for rapid buffer updates.
-- `speed(f, delta)`: Scales movement speed by a fixed time step factor (`f * 0.001f * delta`).
+- `mouseNorm(sens: cfloat = 0.0005)`: Reads relative mouse motion via SDL2 `getRelativeMouseState` and returns normalized Euler rotation deltas `[0, -dy * sens, -dx * sens]`.
 
 ---
 
@@ -746,5 +799,5 @@ Falcon's default shading pipeline in `shaders/basic.vert` and `shaders/basic.fra
 When adding new features to Falcon:
 1. **Adding Uniforms/SSBOs**: If you introduce global scene data (e.g., cascades for shadows, environment maps), update `createGlobalDescriptorLayout` in `vulkanContext.nim`, adjust descriptor count in `descriptors.nim`, and mirror bindings in your shaders.
 2. **Custom Shaders**: Custom shader pairs must accept `PBRPushBlock` with the model matrix at offset 0 and `textureIndex` at offset 100, or provide their own pipeline layout via `vulkanContext.createPipeline(..., extraLayouts)`.
-3. **Adding Textures**: Load textures with `loadTexture()` from `texture.nim`, assigning each a unique `textureIndex` (0–1023). Set `model.mesh.textureIndex` to the corresponding slot. The descriptor set is shared — always use `fg.bindlessTextures.descriptorSet` when loading.
+3. **Adding Textures**: Load textures with `fg.loadTexture(path, id)` (or `texture.loadTexture()`), assigning each a unique `textureIndex` (0–1023). Pass `textureID` to `fg.spawnModel(...)` or set `model.mesh.textureIndex` to the corresponding slot.
 4. **New Materials**: Add presets to `materials.nim` as `material` (a `seq[PushConstantValue]`) following the order: Albedo `Vec3`, Metallic `float`, Roughness `float`, AO `float`.

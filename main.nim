@@ -22,9 +22,6 @@ discard cube1
 while fg.running:
   fg.processEvents()
 
-
-  
-
   var deltaTime = fg.getDeltaTime()
 
   if SDL_SCANCODE_ESCAPE in getPressedKeys():
@@ -36,7 +33,6 @@ while fg.running:
 
 
   player.update(cam, deltaTime)
-
 
   fg.update(cam.transform.pos, cam.getViewProjectionMatrix())
 
