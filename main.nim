@@ -10,6 +10,7 @@ var cam = newCamera(aspectRatio = 1000.0'f32 / 1000.0'f32)
 var player = newPlayer(cam.transform.pos, cam)
 
 discard fg.createPipeline("shaders/vert.spv", "shaders/frag.spv")
+discard fg.createPipeline("shaders/skyv.spv", "shaders/skyf.spv")
 
 discard fg.loadTexture("Assets/grass.png", 0)
 
