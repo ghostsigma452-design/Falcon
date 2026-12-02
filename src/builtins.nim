@@ -21,22 +21,26 @@ proc update*(p: fpsPlayer, cam: var Camera, deltaTime: float) =
   if p.enabled == false:
     discard setRelativeMouseMode(false.Bool32)
     return
-  if SDL_SCANCODE_W in getPressedKeys():
-    p.transform.moveZ(-3 * deltaTime)
-
-  if SDL_SCANCODE_S in getPressedKeys():
-    p.transform.moveZ(3 * deltaTime)
-
-  if SDL_SCANCODE_A in getPressedKeys():
-    p.transform.moveX(-3 * deltaTime)
-
-  if SDL_SCANCODE_D in getPressedKeys():
-    p.transform.moveX(3 * deltaTime)
-  cam.transform.pos = p.transform.pos
-
   let m = mouseNorm()
-  cam.transform.rot[0] += m[1]  # yaw
-  cam.transform.rot[1] += m[2] # pitch   
+  cam.transform.rot[0] += m[1] # pitch
+  cam.transform.rot[1] += m[2] # yaw
+
+  # Build horizontal forward/right from camera yaw so looking up/down doesn't slow walking
+  var flatTransform = Transform(rot: [0.0'f32, cam.transform.rot[1], 0.0'f32], scale: [1.0'f32, 1.0'f32, 1.0'f32])
+  let forward = flatTransform.getForward()
+  let right = flatTransform.getRight()
+  let speed = (5.0 * deltaTime).float32
+
+  if SDL_SCANCODE_W in getPressedKeys():
+    p.transform.move(forward * speed)
+  if SDL_SCANCODE_S in getPressedKeys():
+    p.transform.move(forward * -speed)
+  if SDL_SCANCODE_D in getPressedKeys():
+    p.transform.move(right * speed)
+  if SDL_SCANCODE_A in getPressedKeys():
+    p.transform.move(right * -speed)
+
+  cam.transform.pos = p.transform.pos
   discard setRelativeMouseMode(true.Bool32)
 
 proc enable*(p: var fpsPlayer) =
