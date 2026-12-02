@@ -58,7 +58,8 @@ proc createPipeline*(
     ctx: vulkanContext,
     vertPath, fragPath: string,
     extraLayouts: openArray[VkDescriptorSetLayout] = [],
-    depthWrite: bool = false
+    depthWrite: bool = true,
+    cullMode: VkCullModeFlags = cast[VkCullModeFlags](VK_CULL_MODE_BACK_BIT)
 ): VulkanPipeline =
   var allLayouts = @[ctx.globalLayout, ctx.bindlessTextures.setLayout]
   for l in extraLayouts:
@@ -85,7 +86,8 @@ proc createPipeline*(
     fragPath,
     ctx.swapchain.format,
     VK_FORMAT_D32_SFLOAT,  # ← was ctx.swapchain.format (color format!)
-    depthWrite
+    depthWrite,
+    cullMode
   )
 
 proc initVk*(ctx: var vulkanContext) =
@@ -140,18 +142,27 @@ proc spawnModel*[V, I](
     component(transform: Transform(pos: pos, rot: rot, scale: scale))
   ]
 
-proc drawFrame*(ctx: vulkanContext, pipeline: VulkanPipeline, viewProj: Mat4, models: openArray[RenderModel], cameraPos: Vec3) =
-  # Pass context's bindless descriptor set down as an argument to the renderer
+proc drawFrame*(
+    ctx: vulkanContext,
+    pipeline: VulkanPipeline,
+    skyPipeline: VulkanPipeline,
+    skySphere: RenderModel,
+    viewProj: Mat4,
+    models: openArray[RenderModel],
+    cameraPos: Vec3
+) =
   drawFrame(
     ctx.renderer,
     ctx.swapchain,
     ctx.depthResources,
     pipeline,
+    skyPipeline,
+    skySphere,
     models,
     viewProj,
     cameraPos,
     ctx.bindlessTextures.descriptorSet
-  )
+  )   
 
 proc destroy*(ctx: vulkanContext) =
   ctx.renderer.cleanup()

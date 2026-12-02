@@ -44,8 +44,14 @@ proc setActivePipeline*(fg: var falconEngine, index: int) =
 proc setActivePipeline*(fg: var falconEngine, pipe: VulkanPipeline) =
   fg.activePipeline = pipe
 
-proc createPipeline*(fg: var falconEngine, vertPath, fragPath: string): VulkanPipeline =
-  let pipe = fg.ctx.createPipeline(vertPath, fragPath)
+proc createPipeline*(
+    fg: var falconEngine,
+    vertPath, fragPath: string,
+    extraLayouts: openArray[VkDescriptorSetLayout] = [],
+    depthWrite: bool = true,
+    cullMode: VkCullModeFlags = cast[VkCullModeFlags](VK_CULL_MODE_BACK_BIT)
+): VulkanPipeline =
+  let pipe = fg.ctx.createPipeline(vertPath, fragPath, extraLayouts, depthWrite, cullMode)
   fg.addPipeline(pipe)
   result = pipe
 
@@ -73,27 +79,29 @@ proc spawnModel*(
   rot: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
   scale: Vec3 = [0.25'f32, 0.25'f32, 0.25'f32],
   textureID: uint32 = 0,
-  mat: material = PlasticPBR
+  mat: material = PlasticPBR,
+  add: bool = true
 ): model =
   var m = fg.ctx.spawnModel(model[0], model[1], pos, rot, scale, mat)
   m.mesh.textureIndex = textureID
-  fg.models.add(m)
+  if add == true:
+    fg.models.add(m)
   result = m
 
 # Engine Update Loop
-
-proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4) =
+proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, skySphere: RenderModel) =
   var renderBatch = newSeq[RenderModel](engine.models.len)
-
   for idx in 0 ..< engine.models.len:
     var m = engine.models[idx]
     m.updateMVP(viewProj)
     renderBatch[idx] = m.mesh
 
   engine.ctx.drawFrame(
-    engine.activePipeline, 
-    viewProj, 
-    renderBatch, 
+    engine.activePipeline,
+    engine.pipelines[1],    # ← new
+    skySphere,      # ← new
+    viewProj,
+    renderBatch,
     camPos
   )
 

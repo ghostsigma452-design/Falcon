@@ -147,6 +147,8 @@ proc recordCommandBuffer*(
     depthResources: DepthResources,
     extent: VkExtent2D,
     pipeline: VulkanPipeline,
+    skyPipeline: VulkanPipeline,       # ← new
+    skySphere: RenderModel,            # ← new
     models: openArray[RenderModel],
     viewProj: Mat4,
     cameraPos: Vec3,
@@ -192,6 +194,49 @@ proc recordCommandBuffer*(
   vkCmdSetViewport(cb, 0, 1, addr viewport)
   vkCmdSetScissor(cb, 0, 1, addr scissor)
 
+  # ============ SKY SPHERE (drawn first, depth write OFF) ============
+  if skySphere.indexCount > 0:
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipeline.pipeline)
+
+    var skySceneData = GPUSceneData(mvp: viewProj)
+    skySphere.sceneSSBO.copyData(addr skySceneData, sizeof(GPUSceneData).VkDeviceSize)
+
+    var skySets = [skySphere.ssboPack.descriptorSet, bindlessDescriptorSet]
+    vkCmdBindDescriptorSets(
+      cb,
+      VK_PIPELINE_BIND_POINT_GRAPHICS,
+      skyPipeline.layout,
+      0'u32,
+      2'u32,
+      addr skySets[0],
+      0,
+      nil
+    )
+
+    vkCmdBindIndexBuffer(cb, skySphere.indexBuffer, 0, VK_INDEX_TYPE_UINT32)
+    var mat4ident: Mat4
+    glm_mat4_identity(mat4ident)
+
+    var pcBlock = initPushConstantBlock()
+    pcBlock.pushWrite(mat4ident)          # 64B — unused by sky VS
+    pcBlock.pushWrite(cameraPos)               # 12B — unused
+    pcBlock.pushWrite(1.0f32)                  # albedoR
+    pcBlock.pushWrite(1.0f32)                  # albedoG
+    pcBlock.pushWrite(1.0f32)                  # albedoB
+    pcBlock.pushWrite(0.0f32)                  # metallic
+    pcBlock.pushWrite(0.0f32)                  # roughness
+    pcBlock.pushWrite(1.0f32)                  # ao
+    pcBlock.pushWrite(skySphere.textureIndex)  # textureIndex (offset 100)
+
+    pcBlock.flush(
+      cb,
+      skyPipeline.layout,
+      cast[VkShaderStageFlags](VK_SHADER_STAGE_VERTEX_BIT.uint32 or VK_SHADER_STAGE_FRAGMENT_BIT.uint32)
+    )
+
+    vkCmdDrawIndexed(cb, skySphere.indexCount, 1, 0, 0, 0)
+
+  # ============ REGULAR MODELS (depth write ON) ============
   vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.pipeline)
 
   var pcBlock = initPushConstantBlock()
@@ -199,32 +244,27 @@ proc recordCommandBuffer*(
   for model in models:
     if model.indexCount == 0: continue
 
-    # Upload ViewProjection to Model's Scene SSBO
     var sceneData = GPUSceneData(mvp: viewProj)
     model.sceneSSBO.copyData(addr sceneData, sizeof(GPUSceneData).VkDeviceSize)
 
-    # Bind Both Descriptor Sets: Set 0 (SSBOs) and Set 1 (Bindless Textures)
     var descriptorSets = [model.ssboPack.descriptorSet, bindlessDescriptorSet]
     vkCmdBindDescriptorSets(
       cb,
       VK_PIPELINE_BIND_POINT_GRAPHICS,
       pipeline.layout,
-      0'u32, # First set index
-      2'u32, # Number of sets to bind
+      0'u32,
+      2'u32,
       addr descriptorSets[0],
       0,
       nil
     )
 
-    # Bind Index Buffer
     vkCmdBindIndexBuffer(cb, model.indexBuffer, 0, VK_INDEX_TYPE_UINT32)
 
-    # Dynamic Push Constant Buffer Writing (Total 104 bytes)
     pcBlock.clear()
-    pcBlock.pushWrite(model.matrix) # 64 bytes (Offset 0)
-    pcBlock.pushWrite(cameraPos)    # 12 bytes (Offset 64)
+    pcBlock.pushWrite(model.matrix)
+    pcBlock.pushWrite(cameraPos)
 
-    # Stream this model's PBR material push constants sequentially into pcBlock
     let mat = if model.material.len > 0: model.material else: PlasticPBR
     for pc in mat:
       case pc.kind
@@ -235,27 +275,26 @@ proc recordCommandBuffer*(
       of pckMat4:
         pcBlock.pushWrite(pc.mat4Val)
 
-    # Push texture index at offset 100 (4 bytes)
     pcBlock.pushWrite(model.textureIndex)
 
-    # Flush packed byte array to GPU
     pcBlock.flush(
       cb,
       pipeline.layout,
       cast[VkShaderStageFlags](VK_SHADER_STAGE_VERTEX_BIT.uint32 or VK_SHADER_STAGE_FRAGMENT_BIT.uint32)
     )
 
-    # Draw Call
     vkCmdDrawIndexed(cb, model.indexCount, 1, 0, 0, 0)
 
   vkCmdEndRendering(cb)
-  discard vkEndCommandBuffer(cb)
+  discard vkEndCommandBuffer(cb)   
 
 proc drawFrame*(
     r: VulkanRenderer,
     sc: VulkanSwapchain,
     depthResources: DepthResources,
     pipeline: VulkanPipeline,
+    skyPipeline: VulkanPipeline,      # ← new
+    skySphere: RenderModel,           # ← new
     models: openArray[RenderModel],
     viewProj: Mat4,
     cameraPos: Vec3,
@@ -277,6 +316,8 @@ proc drawFrame*(
     depthResources,
     sc.extent,
     pipeline,
+    skyPipeline,      # ← new
+    skySphere,        # ← new
     models,
     viewProj,
     cameraPos,
@@ -309,7 +350,7 @@ proc drawFrame*(
   presentInfo.pSwapchains = addr swapchains[0]
   presentInfo.pImageIndices = addr imageIndex
 
-  discard vkQueuePresentKHR(r.presentQueue, addr presentInfo)
+  discard vkQueuePresentKHR(r.presentQueue, addr presentInfo)   
 
 proc cleanup*(r: VulkanRenderer) =
   if r == nil or cast[pointer](r.device) == nil: return

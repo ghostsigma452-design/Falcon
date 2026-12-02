@@ -32,7 +32,8 @@ proc newVulkanPipeline*(
     vertPath, fragPath: string,
     colorFormat: VkFormat = VK_FORMAT_B8G8R8A8_SRGB,
     depthFormat: VkFormat = VK_FORMAT_D32_SFLOAT,
-    depthWrite: bool = true   # ← new
+    depthWrite: bool = true,   # ← new
+    cullMode: VkCullModeFlags = cast[VkCullModeFlags](VK_CULL_MODE_BACK_BIT)   
 ): VulkanPipeline =
   new(result)
   result.device = device
@@ -89,7 +90,7 @@ proc newVulkanPipeline*(
     depthClampEnable: false.VkBool32,
     rasterizerDiscardEnable: false.VkBool32,
     polygonMode: VK_POLYGON_MODE_FILL,
-    cullMode: cast[VkCullModeFlags](VK_CULL_MODE_BACK_BIT.uint32),
+    cullMode: cullMode,
     frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
     depthBiasEnable: false.VkBool32,
     lineWidth: 1.0f

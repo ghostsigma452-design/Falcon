@@ -29,7 +29,7 @@ const float PI = 3.14159265359;
 void main() {
     // Convert direction → equirectangular UV
     vec3 dir = normalize(fragDirection);
-    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
+    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;   // → [0, 1]   
     float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
 
     // Sample the bindless texture (equirectangular skybox)
