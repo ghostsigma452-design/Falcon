@@ -119,7 +119,8 @@ proc spawnModel*[V, I](
     indices: openArray[I],
     pos: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
     rot: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
-    scale: Vec3 = [1.0'f32, 1.0'f32, 1.0'f32]
+    scale: Vec3 = [1.0'f32, 1.0'f32, 1.0'f32],
+    mat: material = PlasticPBR
 ): model =
   new(result)
 
@@ -129,14 +130,16 @@ proc spawnModel*[V, I](
     ctx.globalLayout,
     vertices,
     indices,
-    getMemFlags()
+    getMemFlags(),
+    mat
   )
+  result.material = mat
 
   result.components = @[
     component(transform: Transform(pos: pos, rot: rot, scale: scale))
   ]
 
-proc drawFrame*(ctx: vulkanContext, pipeline: VulkanPipeline, viewProj: Mat4, models: openArray[RenderModel], cameraPos: Vec3, pushConstants: material) =
+proc drawFrame*(ctx: vulkanContext, pipeline: VulkanPipeline, viewProj: Mat4, models: openArray[RenderModel], cameraPos: Vec3) =
   # Pass context's bindless descriptor set down as an argument to the renderer
   drawFrame(
     ctx.renderer,
@@ -146,7 +149,6 @@ proc drawFrame*(ctx: vulkanContext, pipeline: VulkanPipeline, viewProj: Mat4, mo
     models,
     viewProj,
     cameraPos,
-    pushConstants,
     ctx.bindlessTextures.descriptorSet
   )
 

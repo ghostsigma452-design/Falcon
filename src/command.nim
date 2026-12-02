@@ -9,6 +9,7 @@ import depth
 import math
 import cglm
 import pushConstant
+import materials
 
 type
   RenderModel* = object
@@ -17,8 +18,9 @@ type
     indexCount*: uint32
     sceneSSBO*: VulkanBuffer
     ssboPack*: SSBOPack
-    matrix*: Mat4          # Model transformation matrix
+    matrix*: array[4, array[4, float32]] # Model transformation matrix (matches Mat4 layout without C align mismatch)
     textureIndex*: uint32  # Bindless texture array index
+    material*: material    # Per-model PBR material
 
   GPUSceneData* = object
     mvp*: Mat4
@@ -29,7 +31,8 @@ proc newRenderModel*[V, I](
   layout: VkDescriptorSetLayout,
   vertices: openArray[V],
   indices: openArray[I],
-  memoryFlags: VkMemoryPropertyFlags
+  memoryFlags: VkMemoryPropertyFlags,
+  mat: material = PlasticPBR
 ): RenderModel =
   # 1. Create and populate Vertex Buffer
   let vertexSize = (sizeof(V) * vertices.len).VkDeviceSize
@@ -81,7 +84,8 @@ proc newRenderModel*[V, I](
     sceneSSBO: sceneSSBO,
     ssboPack: ssboPack,
     matrix: modelMatrix,
-    textureIndex: 0'u32
+    textureIndex: 0'u32,
+    material: mat
   )
 
 proc cleanup*(model: RenderModel) =
@@ -146,7 +150,6 @@ proc recordCommandBuffer*(
     models: openArray[RenderModel],
     viewProj: Mat4,
     cameraPos: Vec3,
-    pushConstants: openArray[PushConstantValue],
     bindlessDescriptorSet: VkDescriptorSet
 ) =
   var beginInfo = VkCommandBufferBeginInfo(sType: VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO)
@@ -221,8 +224,9 @@ proc recordCommandBuffer*(
     pcBlock.pushWrite(model.matrix) # 64 bytes (Offset 0)
     pcBlock.pushWrite(cameraPos)    # 12 bytes (Offset 64)
 
-    # Stream dynamic PBR push constants sequentially into pcBlock
-    for pc in pushConstants:
+    # Stream this model's PBR material push constants sequentially into pcBlock
+    let mat = if model.material.len > 0: model.material else: PlasticPBR
+    for pc in mat:
       case pc.kind
       of pckFloat:
         pcBlock.pushWrite(pc.floatVal)
@@ -255,7 +259,6 @@ proc drawFrame*(
     models: openArray[RenderModel],
     viewProj: Mat4,
     cameraPos: Vec3,
-    pushConstants: openArray[PushConstantValue],
     bindlessDescriptorSet: VkDescriptorSet
 ) =
   discard vkWaitForFences(r.device, 1, addr r.inFlightFence, true.VkBool32, uint64.high)
@@ -277,7 +280,6 @@ proc drawFrame*(
     models,
     viewProj,
     cameraPos,
-    pushConstants,
     bindlessDescriptorSet
   )
 

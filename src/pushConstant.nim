@@ -12,7 +12,7 @@ type
     case kind*: PushConstantKind
     of pckFloat: floatVal*: float32
     of pckVec3:  vec3Val*: array[3, float32]
-    of pckMat4:  mat4Val*: Mat4
+    of pckMat4:  mat4Val*: array[4, array[4, float32]]
 
 
 const MaxPushConstantSize* = 128

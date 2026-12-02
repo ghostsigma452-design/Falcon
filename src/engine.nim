@@ -57,9 +57,12 @@ proc spawnModel*[V, I](
   indices: openArray[I],
   pos: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
   rot: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
-  scale: Vec3 = [0.25'f32, 0.25'f32, 0.25'f32]
+  scale: Vec3 = [0.25'f32, 0.25'f32, 0.25'f32],
+  textureID: uint32 = 0,
+  mat: material = PlasticPBR
 ): model =
-  var m = fg.ctx.spawnModel(vertices, indices, pos, rot, scale)
+  var m = fg.ctx.spawnModel(vertices, indices, pos, rot, scale, mat)
+  m.mesh.textureIndex = textureID
   fg.models.add(m)
   result = m
 
@@ -69,16 +72,17 @@ proc spawnModel*(
   pos: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
   rot: Vec3 = [0.0'f32, 0.0'f32, 0.0'f32],
   scale: Vec3 = [0.25'f32, 0.25'f32, 0.25'f32],
-  textureID: uint32 = 0
+  textureID: uint32 = 0,
+  mat: material = PlasticPBR
 ): model =
-  var m = fg.ctx.spawnModel(model[0], model[1], pos, rot, scale)
+  var m = fg.ctx.spawnModel(model[0], model[1], pos, rot, scale, mat)
   m.mesh.textureIndex = textureID
   fg.models.add(m)
   result = m
 
 # Engine Update Loop
 
-proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, pushConstants: material = PlasticPBR) =
+proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4) =
   var renderBatch = newSeq[RenderModel](engine.models.len)
 
   for idx in 0 ..< engine.models.len:
@@ -90,8 +94,7 @@ proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, pushConstan
     engine.activePipeline, 
     viewProj, 
     renderBatch, 
-    camPos,
-    pushConstants = pushConstants
+    camPos
   )
 
   var currentTime = getTicks()

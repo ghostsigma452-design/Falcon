@@ -141,10 +141,10 @@ discard fg.createPipeline("shaders/vert.spv", "shaders/frag.spv")
 # Load texture into bindless array slot 0
 discard fg.loadTexture("Assets/grass.png", 0)
 
-# Spawn models referencing bindless texture index 0
-var obj1 = spawnModel(fg, modelData, pos = [-1.2'f32, 0.0'f32, -3.0'f32], textureID = 0'u32)
+# Spawn models with bindless texture index 0 and per-model PBR materials
+var obj1 = spawnModel(fg, modelData, pos = [-1.2'f32, 0.0'f32, -3.0'f32], textureID = 0'u32, mat = GoldPBR)
 var obj2 = fg.spawnModel(modelData, pos = [2.1'f32, 2.0'f32, -3.0'f32], textureID = 0'u32)
-discard obj1
+obj2.material = SilverPBR # Or obj2.setMaterial(SilverPBR)
 
 # Main Render Loop
 while fg.running:
@@ -302,12 +302,12 @@ sequenceDiagram
 
     App->>Engine: processEvents() (pumpEvents + poll SDL2 events)
     App->>Engine: getDeltaTime() (read previous frame duration in seconds)
-    App->>Engine: update(camPos, viewProj, pushConstants)
+    App->>Engine: update(camPos, viewProj)
     loop For each model in engine.models
         Engine->>Engine: model.updateMVP(viewProj)
-        Note over Engine: Uploads viewProj to sceneSSBO & sets model.mesh.matrix
+        Note over Engine: Uploads viewProj to sceneSSBO & syncs model.mesh.matrix + model.mesh.material
     end
-    Engine->>Context: drawFrame(activePipeline, viewProj, renderBatch, camPos, pushConstants)
+    Engine->>Context: drawFrame(activePipeline, viewProj, renderBatch, camPos)
     Context->>Renderer: drawFrame(renderer, swapchain, depth, pipeline, models, ..., bindlessDescriptorSet)
     Renderer->>GPU: vkWaitForFences & vkResetFences
     Renderer->>GPU: vkAcquireNextImageKHR (Get swapchain index)
@@ -471,14 +471,14 @@ The primary developer-facing facade.
     Registers an existing pipeline.
   - `proc setActivePipeline*(fg: var falconEngine, index: int)` / `proc setActivePipeline*(fg: var falconEngine, pipe: VulkanPipeline)`
     Switches active pipeline for subsequent draw calls.
-  - `proc spawnModel*[V, I](fg: var falconEngine, vertices: openArray[V], indices: openArray[I], pos, rot, scale: Vec3): model`
-    Allocates GPU buffers for raw vertex/index data, binds SSBOs, attaches a `Transform` (default `scale = [0.25, 0.25, 0.25]`), and stores it in `fg.models`.
-  - `proc spawnModel*(fg: var falconEngine, model: tuple[vertices: seq[GPUVertex], indices: seq[uint32]], pos, rot, scale: Vec3, textureID: uint32 = 0): model`
-    Convenience overload for output from `modelLoader.format()`, setting `m.mesh.textureIndex = textureID`.
+  - `proc spawnModel*[V, I](fg: var falconEngine, vertices: openArray[V], indices: openArray[I], pos, rot, scale: Vec3, textureID: uint32 = 0, mat: material = PlasticPBR): model`
+    Allocates GPU buffers for raw vertex/index data, binds SSBOs, attaches a `Transform` (default `scale = [0.25, 0.25, 0.25]`), assigns `textureID` and per-model `mat`, and stores it in `fg.models`.
+  - `proc spawnModel*(fg: var falconEngine, model: tuple[vertices: seq[GPUVertex], indices: seq[uint32]], pos, rot, scale: Vec3, textureID: uint32 = 0, mat: material = PlasticPBR): model`
+    Convenience overload for output from `modelLoader.format()`, setting `m.mesh.textureIndex = textureID` and `m.material = mat`.
   - `proc loadTexture*(fg: falconEngine, path: string, id: uint32): Texture`
     Creates a sampler and loads an image from `path` into slot `id` of `fg.bindlessTextures.descriptorSet`.
-  - `proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, pushConstants: material = PlasticPBR)`
-    Updates MVP matrices for all registered models, submits the render frame, and computes `engine.deltaTime` (in seconds) using SDL2 `getTicks()`.
+  - `proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4)`
+    Updates MVP matrices and syncs each model's material, submits the render frame, and computes `engine.deltaTime` (in seconds) using SDL2 `getTicks()`.
   - `proc processEvents*(fg: var falconEngine)`
     Calls `pumpEvents()` and drains the SDL2 event queue. Automatically sets `fg.running = false` on window close or quit.
   - `proc getDeltaTime*(fg: falconEngine): float64`
@@ -531,10 +531,11 @@ Euler-based spatial representation using `cglm`.
 #### `src/model.nim`
 High-level renderable instance.
 - **Types**:
-  - `model* = ref object of entity`: Holds `mesh*: RenderModel`.
+  - `model* = ref object of entity`: Holds `mesh*: RenderModel` and `material*: material`.
   - `GPUSceneData* = object`: Holds `viewProj*: Mat4`.
 - **Procedures**:
-  - `proc updateMVP*(m: var model, viewProj: Mat4)`: Calculates world matrix, sets `m.mesh.matrix`, and copies `viewProj` to `m.mesh.sceneSSBO`.
+  - `proc updateMVP*(m: var model, viewProj: Mat4)`: Calculates world matrix, sets `m.mesh.matrix`, syncs `m.material` into `m.mesh.material`, and copies `viewProj` to `m.mesh.sceneSSBO`.
+  - `proc setMaterial*(m: var model, mat: material)`: Updates both `m.material` and `m.mesh.material`.
   - `proc cleanup*(m: model)`: Cleans up mesh SSBOs and descriptor sets.
 
 #### `src/builtins.nim`
@@ -621,7 +622,7 @@ Handles image loading, Vulkan image/view creation, and bindless descriptor set u
 Byte-buffer writer for Vulkan push constants.
 - **Types**:
   - `PushConstantKind* = enum`: `pckFloat`, `pckVec3`, `pckMat4`.
-  - `PushConstantValue* = object`: Variant holding either `float32`, `array[3, float32]`, or `Mat4`.
+  - `PushConstantValue* = object`: Variant holding either `float32`, `array[3, float32]`, or `array[4, array[4, float32]]` (matching `Mat4` layout).
   - `PushConstantBlock* = object`: Internal 128-byte array buffer and cursor.
 - **Procedures**:
   - `proc initPushConstantBlock*(): PushConstantBlock`
@@ -641,7 +642,7 @@ PBR material definitions expressed as dynamic push-constant sequences.
   | `CopperPBR` | `[1.0, 0.10, 0.0]` | `0.50` | `0.30` | `1.0` | Industrial copper |
   | `GlassPBR` | `[0.9, 0.95, 1.0]` | `0.20` | `0.05` | `1.0` | Mirror-like clear glass |
   | `WoodPBR` | `[1.0, 0.20, 0.0]` | `0.00` | `0.70` | `1.0` | Matte non-metallic wood |
-  | `PlasticPBR` | `[0.05, 0.05, 0.08]` | `0.00` | `0.35` | `1.0` | Glossy dark plastic (Default in `engine.update`) |
+  | `PlasticPBR` | `[0.05, 0.05, 0.08]` | `0.00` | `0.35` | `1.0` | Glossy dark plastic (Default on spawned models) |
   | `ConcretePBR` | `[0.5, 0.5, 0.48]` | `0.00` | `1.00` | `1.0` | Completely diffuse rough stone |
   | `RubberPBR` | `[0.0, 0.0, 0.0]` | `0.00` | `0.10` | `1.0` | Matte dark rubber |
   | `DefaultPBRMaterial`| `[0.0, 0.0, 0.5]` | `0.00` | `0.50` | `1.0` | Neutral cyan-blue test material |
@@ -653,14 +654,14 @@ PBR material definitions expressed as dynamic push-constant sequences.
 #### `src/command.nim`
 Handles command pools, recording, rendering synchronization, and model representation.
 - **Types**:
-  - `RenderModel* = object`: Holds vertex SSBO, index buffer, index count, scene SSBO, descriptor pack, model matrix, and `textureIndex: uint32` for bindless lookup.
+  - `RenderModel* = object`: Holds vertex SSBO, index buffer, index count, scene SSBO, descriptor pack, model matrix, `textureIndex: uint32`, and per-model `material: material`.
   - `VulkanRenderer* = ref object`: Holds graphics/present queues, command buffer, command pool, and synchronization objects (`imageAvailableSemaphore`, `renderFinishedSemaphore`, `inFlightFence`).
 - **Procedures**:
-  - `proc newRenderModel*[V, I](physicalDevice, dev, layout, vertices, indices, memoryFlags): RenderModel`
+  - `proc newRenderModel*[V, I](physicalDevice, dev, layout, vertices, indices, memoryFlags, mat: material = PlasticPBR): RenderModel`
   - `proc newVulkanRenderer*(instance, device, graphicsFamily, presentFamily): VulkanRenderer`
-  - `proc recordCommandBuffer*(cb, swapchainImageView, depthResources, extent, pipeline, models, viewProj, cameraPos, pushConstants, bindlessDescriptorSet)`
-    Records a complete render pass: binds both descriptor sets (Set 0: SSBOs, Set 1: Bindless Textures), streams push constants (including `textureIndex` at offset 100), and issues indexed draw calls for each model.
-  - `proc drawFrame*(r, sc, depthResources, pipeline, models, viewProj, cameraPos, pushConstants, bindlessDescriptorSet)`
+  - `proc recordCommandBuffer*(cb, swapchainImageView, depthResources, extent, pipeline, models, viewProj, cameraPos, bindlessDescriptorSet)`
+    Records a complete render pass: binds both descriptor sets (Set 0: SSBOs, Set 1: Bindless Textures), streams each model's `material` push constants (falling back to `PlasticPBR` if empty) and `textureIndex` at offset 100, and issues indexed draw calls for each model.
+  - `proc drawFrame*(r, sc, depthResources, pipeline, models, viewProj, cameraPos, bindlessDescriptorSet)`
   - `proc cleanup*(r: VulkanRenderer)`
 
 #### `src/pipeline.nim`
@@ -693,8 +694,8 @@ The core engine manager linking Vulkan devices, swapchain, depth buffer, bindles
   - `proc newVk*(win: VulkanWindow): vulkanContext`
   - `proc initVk*(ctx: var vulkanContext)`: Creates swapchain (`1000x1000`), renderer, depth buffer, global SSBO layout, and the bindless texture descriptor set.
   - `proc createPipeline*(ctx, vertPath, fragPath, extraLayouts): VulkanPipeline`: Automatically builds a pipeline layout with Set 0 (global SSBOs) and Set 1 (bindless textures), plus any additional layouts passed.
-  - `proc spawnModel*[V, I](ctx, vertices, indices, pos, rot, scale): model`
-  - `proc drawFrame*(ctx, pipeline, viewProj, models, cameraPos, pushConstants: material)`: Passes `ctx.bindlessTextures.descriptorSet` to the renderer.
+  - `proc spawnModel*[V, I](ctx, vertices, indices, pos, rot, scale, mat: material = PlasticPBR): model`
+  - `proc drawFrame*(ctx, pipeline, viewProj, models, cameraPos)`: Passes `ctx.bindlessTextures.descriptorSet` to the renderer.
   - `proc destroy*(ctx: vulkanContext)`
 
 #### `src/device.nim`
