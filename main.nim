@@ -38,6 +38,6 @@ while fg.running:
 
   player.update(cam, deltaTime)
 
-  fg.update(cam.transform.pos, cam.getViewProjectionMatrix(), skySphere.mesh)
+  fg.update(cam.transform.pos, cam.getViewProjectionMatrix(), skySphere)
 
 fg.destroy()

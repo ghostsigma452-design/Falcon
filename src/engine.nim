@@ -90,10 +90,11 @@ proc spawnModel*(
   result = m
 
 # Engine Update Loop
-proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, skySphere: RenderModel) =
+proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, skySphere: var model) =
   if engine.framebufferResized:
     engine.framebufferResized = false
     engine.ctx.recreateSwapchain()
+
 
   var renderBatch = newSeq[RenderModel](engine.models.len)
   for idx in 0 ..< engine.models.len:
@@ -104,7 +105,7 @@ proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, skySphere: 
   engine.ctx.drawFrame(
     engine.activePipeline,
     engine.pipelines[1],    # ← new
-    skySphere,      # ← new
+    skySphere.mesh,      # ← new
     viewProj,
     renderBatch,
     camPos
