@@ -1,4 +1,4 @@
-import vulkanContext, window, pipeline, sdl2, cglm, model, builtins, command, descriptors, texture, vk14, materials
+import vulkanContext, window, pipeline, sdl2, cglm, model, builtins, command, descriptors, texture, vk14, materials, entity
 
 type 
   falconEngine* = object 
