@@ -37,12 +37,13 @@ layout(location = 2) out vec2 fragTexCoord;
 void main() {
     GPUVertex v = vertices[gl_VertexIndex];
 
-    // Sky sphere: no model transform, just project
-    // .xyww pushes z to far plane so it's always behind scene geometry
-    gl_Position = (sceneData.viewProj * vec4(v.position.xyz, 1.0)).xyww;
+    // Keep the sky sphere centered on the camera so it has zero parallax (infinite distance),
+    // and use .xyww so depth is always 1.0 (far plane) behind all scene geometry.
+    vec3 worldPos = v.position.xyz + push.cameraPos;
+    gl_Position = (sceneData.viewProj * vec4(worldPos, 1.0)).xyww;
 
     // Pass object-space position as direction for sky sampling
     fragDirection = v.position.xyz;
     fragNormal    = v.normal.xyz;
     fragTexCoord  = v.texCoord.xy;
-}   
+}

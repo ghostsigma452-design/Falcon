@@ -26,21 +26,58 @@ layout(push_constant) uniform PBRPushBlock {
 
 const float PI = 3.14159265359;
 
-void main() {
-    // Convert direction → equirectangular UV
-    vec3 dir = normalize(fragDirection);
-    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;   // → [0, 1]   
+// ACES Filmic Tone Mapping for natural highlight roll-off and rich sky contrast
+vec3 acesFilm(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+// Sample equirectangular map without the atan() branch-cut mipmap seam
+vec3 sampleEquirectangular(vec3 dir) {
+    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
     float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
 
-    // Sample the bindless texture (equirectangular skybox)
-    vec3 color = texture(bindlessTextures[nonuniformEXT(push.textureIndex)], vec2(u, v)).rgb;
+    // Compute continuous derivatives for u across the +/-PI seam
+    vec3 dDirDx = dFdx(dir);
+    vec3 dDirDy = dFdy(dir);
+    float xz2 = max(dir.x * dir.x + dir.z * dir.z, 1e-6);
+    float dudx = (dir.x * dDirDx.z - dir.z * dDirDx.x) / (2.0 * PI * xz2);
+    float dudy = (dir.x * dDirDy.z - dir.z * dDirDy.x) / (2.0 * PI * xz2);
 
-    // Optional: tint with push albedo (set to 1,1,1 for no tint)
+    return textureGrad(
+        bindlessTextures[nonuniformEXT(push.textureIndex)],
+        vec2(u, v),
+        vec2(dudx, dFdx(v)),
+        vec2(dudy, dFdy(v))
+    ).rgb;
+}
+
+void main() {
+    vec3 dir = normalize(fragDirection);
+
+    // 1. Sample equirectangular skybox (linearized from sRGB by VK_FORMAT_R8G8B8A8_SRGB)
+    vec3 sky = sampleEquirectangular(dir);
+
+    // 2. Expand LDR texture highlights into HDR range so bright clouds/sun don't look dull
+    float lum = dot(sky, vec3(0.2126, 0.7152, 0.0722));
+    float hdrBoost = 1.15 + 2.2 * pow(clamp(lum, 0.0, 1.0), 3.0);
+    vec3 color = sky * hdrBoost;
+
+    // 3. Subtle atmospheric horizon haze for infinite depth
+    float horizonFactor = pow(1.0 - clamp(abs(dir.y), 0.0, 1.0), 6.0);
+    vec3 horizonHaze = mix(vec3(0.55, 0.70, 0.88), sky * 1.1, 0.55);
+    color = mix(color, horizonHaze, horizonFactor * 0.35);
+
+    // Optional tint with push albedo (1,1,1 = neutral)
     color *= vec3(push.albedoR, push.albedoG, push.albedoB);
 
-    // Tone Mapping & Gamma (same as original)
-    color = color / (color + vec3(1.0));
+    // 4. ACES Filmic Tone Mapping & sRGB Gamma
+    color = acesFilm(color);
     color = pow(color, vec3(1.0 / 2.2));
 
     outColor = vec4(color, 1.0);
-}   
+}
