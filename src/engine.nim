@@ -11,6 +11,7 @@ type
     textureSampler*: VkSampler            # Shared texture sampler
     event*: Event
     running*: bool
+    framebufferResized*: bool
     lastTime*: uint32
     deltaTime*: float64
 
@@ -90,6 +91,10 @@ proc spawnModel*(
 
 # Engine Update Loop
 proc update*(engine: var falconEngine, camPos: Vec3, viewProj: Mat4, skySphere: RenderModel) =
+  if engine.framebufferResized:
+    engine.framebufferResized = false
+    engine.ctx.recreateSwapchain()
+
   var renderBatch = newSeq[RenderModel](engine.models.len)
   for idx in 0 ..< engine.models.len:
     var m = engine.models[idx]
@@ -136,6 +141,8 @@ proc processEvents*(fg: var falconEngine) =
     of WindowEvent:
       if fg.event.window.event == WindowEvent_Close:
         fg.running = false
+      elif fg.event.window.event == WindowEvent_Resized or fg.event.window.event == WindowEvent_SizeChanged:
+        fg.framebufferResized = true
     else:
       discard
 

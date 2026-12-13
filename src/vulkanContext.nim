@@ -1,7 +1,8 @@
-import command, device, swapchain, vkLoader, vk14, window, pipeline, model, cglm, helper, entity, transform, depth, materials, descriptors
+import command, device, swapchain, vkLoader, vk14, window, pipeline, model, cglm, helper, entity, transform, depth, materials, descriptors, sdl2
 
 type
   vulkanContext* = ref object 
+    window*: VulkanWindow
     instance*: VkInstance
     surface*: VkSurfaceKHR
     physicalDevice*: VkPhysicalDevice
@@ -45,6 +46,7 @@ proc newVk*(win: VulkanWindow): vulkanContext =
   let (physicalDevice, queueIndices) = pickPhysicalDevice(instance, surface)
   let dev = newVulkanDevice(instance, physicalDevice, queueIndices)
   loadLogicalDeviceProcs(win.vkInstance, dev.logicalDevice)
+  result.window = win
   result.instance = instance
   result.surface = surface
   result.physicalDevice = physicalDevice
@@ -90,8 +92,17 @@ proc createPipeline*(
     cullMode
   )
 
+proc getDrawableExtent*(ctx: vulkanContext): tuple[width, height: int] =
+  var w, h: cint = 0
+  if ctx.window != nil and ctx.window.sdlWindow != nil:
+    vulkanGetDrawableSize(ctx.window.sdlWindow, addr w, addr h)
+  if w <= 0 or h <= 0:
+    return (0, 0)
+  return (w.int, h.int)
+
 proc initVk*(ctx: var vulkanContext) =
-  let swapchain = newSwapchain(ctx, 1000, 1000)
+  let (w, h) = ctx.getDrawableExtent()
+  let swapchain = newSwapchain(ctx, if w > 0: w else: 1000, if h > 0: h else: 1000)
   
   # Initialize bindless textures pack inside context
   ctx.bindlessTextures = newBindlessTextures(ctx.device.logicalDevice)
@@ -142,6 +153,23 @@ proc spawnModel*[V, I](
     component(transform: Transform(pos: pos, rot: rot, scale: scale))
   ]
 
+proc recreateSwapchain*(ctx: vulkanContext) =
+  let (w, h) = ctx.getDrawableExtent()
+  if w <= 0 or h <= 0:
+    return
+
+  discard vkDeviceWaitIdle(ctx.device.logicalDevice)
+
+  ctx.depthResources.cleanup(ctx.device.logicalDevice)
+  ctx.swapchain.cleanup()
+
+  ctx.swapchain = ctx.newSwapchain(w, h)
+  ctx.depthResources = createDepthResources(
+    ctx.physicalDevice,
+    ctx.device.logicalDevice,
+    ctx.swapchain.extent
+  )
+
 proc drawFrame*(
     ctx: vulkanContext,
     pipeline: VulkanPipeline,
@@ -151,7 +179,11 @@ proc drawFrame*(
     models: openArray[RenderModel],
     cameraPos: Vec3
 ) =
-  drawFrame(
+  let (w, h) = ctx.getDrawableExtent()
+  if w <= 0 or h <= 0:
+    return
+
+  let needsRecreate = drawFrame(
     ctx.renderer,
     ctx.swapchain,
     ctx.depthResources,
@@ -162,7 +194,9 @@ proc drawFrame*(
     viewProj,
     cameraPos,
     ctx.bindlessTextures.descriptorSet
-  )   
+  )
+  if needsRecreate:
+    ctx.recreateSwapchain()
 
 proc destroy*(ctx: vulkanContext) =
   ctx.renderer.cleanup()

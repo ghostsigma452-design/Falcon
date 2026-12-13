@@ -299,14 +299,17 @@ proc drawFrame*(
     viewProj: Mat4,
     cameraPos: Vec3,
     bindlessDescriptorSet: VkDescriptorSet
-) =
+): bool =
   discard vkWaitForFences(r.device, 1, addr r.inFlightFence, true.VkBool32, uint64.high)
-  discard vkResetFences(r.device, 1, addr r.inFlightFence)
 
   var imageIndex: uint32 = 0
   let res = vkAcquireNextImageKHR(r.device, sc.swapchain, uint64.high, r.imageAvailableSemaphore, cast[VkFence](0), addr imageIndex)
-  if res != VK_SUCCESS and res != VK_SUBOPTIMAL_KHR:
+  if res == VK_ERROR_OUT_OF_DATE_KHR:
+    return true
+  elif res != VK_SUCCESS and res != VK_SUBOPTIMAL_KHR:
     raise newException(Exception, "Failed to acquire next swapchain image! Code: " & $res)
+
+  discard vkResetFences(r.device, 1, addr r.inFlightFence)
 
   discard vkResetCommandBuffer(r.commandBuffer, cast[VkCommandBufferResetFlags](0))
 
@@ -350,7 +353,8 @@ proc drawFrame*(
   presentInfo.pSwapchains = addr swapchains[0]
   presentInfo.pImageIndices = addr imageIndex
 
-  discard vkQueuePresentKHR(r.presentQueue, addr presentInfo)   
+  let presentRes = vkQueuePresentKHR(r.presentQueue, addr presentInfo)
+  return res == VK_SUBOPTIMAL_KHR or presentRes == VK_ERROR_OUT_OF_DATE_KHR or presentRes == VK_SUBOPTIMAL_KHR
 
 proc cleanup*(r: VulkanRenderer) =
   if r == nil or cast[pointer](r.device) == nil: return
