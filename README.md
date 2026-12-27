@@ -12,6 +12,7 @@ and **SDL2** for window creation, input, and event handling. The core stays
 small, readable, and fast. The example code is in main.nim
 
 > ⚠️ Under active development — Not reccomended for use yet.
+> BTW I originally lost my account so now this is the main repo.
 
 ## Requirements
 
