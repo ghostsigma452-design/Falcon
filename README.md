@@ -31,6 +31,7 @@ glslc shaders/basic.frag -o shaders/frag.spv
 
 nimble install vk14
 nimble install sdl2
+nimble install cglm
 nim c main.nim
 
 ```
